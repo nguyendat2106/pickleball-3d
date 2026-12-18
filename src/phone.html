@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Vợt Pickleball</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1f2a; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; touch-action: none; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); gap: 18px; }
+  h1 { margin: 0; font-size: 28px; }
+  p { margin: 0; font-size: 17px; line-height: 1.45; color: #b8d4e0; max-width: 340px; }
+  p b { color: #fff; }
+  button { font: inherit; font-size: 20px; font-weight: 700; border: 0; border-radius: 16px; padding: 16px 32px;
+    background: #c8f03c; color: #12310b; }
+  button:active { transform: scale(.97); }
+  .hidden { display: none !important; }
+  #count { font-size: 120px; font-weight: 800; color: #c8f03c; line-height: 1; }
+  #power { width: 220px; height: 14px; border-radius: 7px; background: #1d3a4a; overflow: hidden; }
+  #powerFill { height: 100%; width: 0; background: linear-gradient(90deg, #4ad, #c8f03c, #f84); transition: width .08s; }
+  #status { font-size: 15px; padding: 6px 14px; border-radius: 99px; background: #17303d; color: #9bb; }
+  #status.ok { color: #7f7; }
+  #status.bad { color: #f88; }
+  #recal { position: relative; overflow: hidden; background: #1d3a4a; color: #cde; font-size: 16px; padding: 14px 22px; }
+  #recalBar { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: #c8f03c; }
+  #err { color: #f99; font-size: 15px; }
+  .flash { animation: flash .25s; }
+  @keyframes flash { from { background: #3b5a00; } to { background: #0b1f2a; } }
+</style>
+</head>
+<body>
+  <div id="intro">
+    <h1>🏓 Vợt Pickleball</h1>
+    <p style="margin-top:14px">Cầm điện thoại như cầm vợt:<br><b>màn hình hướng về phía bạn</b>, <b>mặt sau</b> (mặt vợt) hướng về màn hình máy tính.</p>
+    <p style="margin-top:10px">Bấm nút, rồi giữ yên vợt hướng thẳng về máy tính trong 3 giây để chỉnh hướng.</p>
+    <button id="start" style="margin-top:20px">Bắt đầu</button>
+    <div id="err"></div>
+  </div>
+
+  <div id="cal" class="hidden">
+    <p><b>Hướng vợt thẳng về màn hình máy tính</b><br>và giữ yên…</p>
+    <div id="count">3</div>
+  </div>
+
+  <div id="play" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:18px">
+    <h1>Sẵn sàng!</h1>
+    <p>Nhìn vào <b>màn hình máy tính</b>. Vung vợt như đánh bóng thật. Xoay mặt vợt trái/phải để chọn hướng, ngả mặt vợt lên để đánh cao.</p>
+    <div id="power"><div id="powerFill"></div></div>
+    <div id="powerTxt" style="font-size:15px;color:#9bb">Lực vung gần nhất: –</div>
+    <div id="status">Đang kết nối…</div>
+    <button id="recal">Giữ để đặt lại hướng<span id="recalBar"></span></button>
+  </div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var cur = { h: 0, e: 0, ok: false };   // hướng tuyệt đối hiện tại của mặt vợt
+  var ref = { h: 0, e: 0 };              // hướng chuẩn (nhìn thẳng về máy tính)
+  var started = false;
+
+  function wrap180(a) { while (a > 180) a -= 360; while (a < -180) a += 360; return a; }
+
+  // Mặt vợt = mặt SAU điện thoại. Tính hướng ngang (h, độ, tăng khi quay sang phải) và độ ngẩng (e).
+  function faceFromEuler(alpha, beta, gamma) {
+    var d = Math.PI / 180, a = alpha * d, b = beta * d, g = gamma * d;
+    var nx = Math.sin(g) * Math.cos(a) + Math.cos(g) * Math.sin(b) * Math.sin(a);
+    var ny = Math.sin(g) * Math.sin(a) - Math.cos(g) * Math.sin(b) * Math.cos(a);
+    var nz = Math.cos(g) * Math.cos(b);
+    return { h: Math.atan2(-nx, -ny) / d, e: Math.asin(Math.max(-1, Math.min(1, -nz))) / d };
+  }
+
+  // ---------- gửi dữ liệu (HTTPS POST liên tục, gộp gói để luôn gửi bản mới nhất) ----------
+  var inflight = false, queue = [], latest = null;
+  function setConn(ok) {
+    var s = $('status');
+    s.textContent = ok ? 'Đã kết nối với máy tính ✓' : 'Mất kết nối… đang thử lại';
+    s.className = ok ? 'ok' : 'bad';
+  }
+  function send(m) { queue.push(m); pump(); }
+  function pump() {
+    if (inflight) return;
+    var batch = queue; queue = [];
+    if (latest) { batch.push(latest); latest = null; }
+    if (!batch.length) return;
+    inflight = true;
+    fetch('/api/phone', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(batch) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { setConn(true); (j.cmds || []).forEach(handleCmd); })
+      .catch(function () {
+        setConn(false);
+        queue = batch.filter(function (m) { return m.t !== 'o'; }).concat(queue);
+        return new Promise(function (r) { setTimeout(r, 400); });
+      })
+      .then(function () { inflight = false; pump(); });
+  }
+
+  function handleCmd(c) { if (c && c.cmd === 'recal') calibrate(); }
+
+  // ---------- cảm biến ----------
+  function onOrientation(ev) {
+    if (ev.alpha == null) return;
+    var f = faceFromEuler(ev.alpha, ev.beta, ev.gamma);
+    cur.h = f.h; cur.e = f.e; cur.ok = true;
+    if (!started) return;
+    latest = { t: 'o', h: Math.round(wrap180(cur.h - ref.h) * 10) / 10, e: Math.round((cur.e - ref.e) * 10) / 10 };
+    pump();
+  }
+
+  var THR = 14, swinging = false, peak = 0, cool = 0;
+  function onMotion(ev) {
+    if (!started) return;
+    var a = ev.acceleration, m;
+    if (a && a.x != null) m = Math.hypot(a.x, a.y, a.z);
+    else {
+      var g = ev.accelerationIncludingGravity;
+      if (!g || g.x == null) return;
+      m = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
+    }
+    var r = ev.rotationRate;
+    if (r && r.alpha != null) m += 0.012 * Math.hypot(r.alpha, r.beta, r.gamma);
+    var now = performance.now();
+    if (swinging) { if (m > peak) peak = m; return; }
+    if (m > THR && now > cool) {
+      swinging = true; peak = m;
+      setTimeout(function () {       // chờ ~55ms để lấy đỉnh cú vung và hướng cuối
+        swinging = false; cool = performance.now() + 450;
+        send({ t: 'swing', p: Math.round(peak * 10) / 10,
+               h: Math.round(wrap180(cur.h - ref.h) * 10) / 10, e: Math.round((cur.e - ref.e) * 10) / 10 });
+        var pw = Math.max(0, Math.min(1, (peak - 12) / 26));
+        $('powerFill').style.width = (pw * 100).toFixed(0) + '%';
+        $('powerTxt').textContent = 'Lực vung gần nhất: ' + (pw * 100).toFixed(0) + '%';
+        document.body.classList.remove('flash'); void document.body.offsetWidth; document.body.classList.add('flash');
+      }, 55);
+    }
+  }
+
+  // ---------- đặt lại hướng ----------
+  function calibrate() {
+    started = false;
+    $('intro').classList.add('hidden'); $('play').classList.add('hidden'); $('cal').classList.remove('hidden');
+    var n = 3; $('count').textContent = n;
+    var iv = setInterval(function () {
+      n--;
+      if (n > 0) { $('count').textContent = n; return; }
+      clearInterval(iv);
+      ref = { h: cur.h, e: cur.e };
+      started = true;
+      send({ t: 'cal' });
+      $('cal').classList.add('hidden'); $('play').classList.remove('hidden');
+    }, 1000);
+  }
+
+  // giữ nút 0,7 giây mới đặt lại (tránh bấm nhầm khi vung vợt)
+  (function () {
+    var btn = $('recal'), bar = $('recalBar'), t = null;
+    function stop() { clearTimeout(t); t = null; bar.style.transition = 'none'; bar.style.width = '0'; }
+    btn.addEventListener('pointerdown', function () {
+      bar.style.transition = 'width .7s linear'; bar.style.width = '100%';
+      t = setTimeout(function () { stop(); calibrate(); }, 700);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (e) { btn.addEventListener(e, stop); });
+  })();
+
+  // ---------- bắt đầu (cần chạm tay để iOS cho phép cảm biến) ----------
+  $('start').addEventListener('click', function () {
+    $('err').textContent = '';
+    var reqs = [];
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function')
+      reqs.push(DeviceMotionEvent.requestPermission());
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function')
+      reqs.push(DeviceOrientationEvent.requestPermission());
+    Promise.all(reqs).then(function (res) {
+      if (res.some(function (r) { return r !== 'granted'; })) {
+        $('err').textContent = 'Chưa được cấp quyền cảm biến. Vào Cài đặt › Safari › Chuyển động & Hướng, bật lên rồi tải lại trang.';
+        return;
+      }
+      window.addEventListener('deviceorientation', onOrientation);
+      window.addEventListener('devicemotion', onMotion);
+      try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {}
+      send({ t: 'hello' });
+      setConn(true);
+      // đợi cảm biến có dữ liệu rồi mới đếm ngược
+      var tries = 0;
+      (function wait() {
+        if (cur.ok) return calibrate();
+        if (++tries > 30) { $('err').textContent = 'Không đọc được cảm biến chuyển động trên thiết bị này.'; return; }
+        setTimeout(wait, 100);
+      })();
+    }).catch(function (e) {
+      $('err').textContent = 'Không xin được quyền cảm biến: ' + (e && e.message ? e.message : e) +
+        '  (Trang phải mở bằng https:// — nếu Safari báo chứng chỉ, chọn "Hiển thị chi tiết" › "truy cập trang web".)';
+    });
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && navigator.wakeLock) { try { navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {} }
+  });
+  setInterval(function () { if (started && !inflight && !latest && !queue.length) send({ t: 'ping' }); }, 1000);
+
+  // để kiểm thử
+  window.__phone = { faceFromEuler: faceFromEuler, onOrientation: onOrientation, onMotion: onMotion };
+})();
+</script>
+</body>
+</html>
