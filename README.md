@@ -17,13 +17,17 @@ node pickleball.mjs
 
 ## Cách chơi
 
+Mặc định là **góc nhìn thứ nhất**: bạn thấy cây vợt trước mặt và bóng bay tới.
+
 - Cầm điện thoại như cầm vợt: màn hình hướng về phía bạn, mặt sau là mặt vợt hướng về máy tính.
-- Vung vợt để đánh bóng. Vung mạnh thì bóng đi sâu và nhanh, vung nhẹ thì bỏ nhỏ.
-- Xoay mặt vợt trái/phải để chọn hướng, ngả mặt vợt lên để đánh cao.
-- Nhân vật tự chạy theo bóng, bạn chỉ cần canh thời điểm vung.
+- **Xoay** điện thoại trái/phải để đưa vợt sang trái/phải. **Ngả** lên/xuống để nâng/hạ vợt.
+- Khi bóng tới gần vợt, vợt trên màn hình **sáng lên**. Lúc đó hãy **vung** để đánh. Vung mạnh thì bóng đi sâu và nhanh, vung nhẹ thì bỏ nhỏ.
+- Nhân vật tự chạy gần tới chỗ bóng, nhưng không chạy chính xác: bạn phải với vợt ra để chạm bóng.
 - Đấu với máy đến 11 điểm, hơn 2 điểm.
-- Phím **R**: đặt lại hướng vợt. Phím **Q**: hiện/ẩn mã QR.
-- Không có điện thoại: bấm "Vào sân", di chuột để ngắm, bấm chuột để vung (Shift + bấm = mạnh).
+- Phím **R**: đặt lại hướng vợt. **Q**: hiện/ẩn mã QR. **V**: đổi góc nhìn thứ nhất/thứ ba. **M**: tắt tự chạy để tự đi bằng W A S D hoặc phím mũi tên.
+- Không có điện thoại: bấm "Vào sân", di chuột để di chuyển vợt, bấm chuột để vung (Shift + bấm = mạnh).
+
+Lưu ý: cảm biến điện thoại chỉ cho biết góc xoay chứ không đo được vị trí chính xác trong không gian, nên vợt di chuyển theo góc xoay/ngả của điện thoại, không theo vị trí bàn tay.
 
 ## Vì sao phải chạy server trên máy tính?
 
